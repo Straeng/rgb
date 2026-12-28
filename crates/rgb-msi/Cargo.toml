@@ -1,0 +1,8 @@
+[package]
+name = "rgb-msi"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rgb-core.workspace = true
+rgb-hid.workspace = true

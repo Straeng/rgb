@@ -1,0 +1,5 @@
+[package]
+name = "rgb-core"
+version.workspace = true
+edition.workspace = true
+

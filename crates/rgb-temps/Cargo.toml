@@ -1,0 +1,4 @@
+[package]
+name = "rgb-temps"
+version.workspace = true
+edition.workspace = true

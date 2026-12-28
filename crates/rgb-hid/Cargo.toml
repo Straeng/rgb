@@ -1,0 +1,4 @@
+[package]
+name = "rgb-hid"
+version.workspace = true
+edition.workspace = true

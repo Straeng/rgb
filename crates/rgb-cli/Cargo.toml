@@ -1,0 +1,19 @@
+[package]
+name = "rgb-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rgb"
+path = "src/main.rs"
+
+[dependencies]
+rgb-core.workspace = true
+rgb-msi.workspace = true
+rgb-temps.workspace = true
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+# Not used directly. Newer releases need `dlltool`, which is incomplete in the
+# Rust GNU toolchain; these versions ship prebuilt import libraries.
+parking_lot = "=0.12.3"
+parking_lot_core = "=0.9.10"
