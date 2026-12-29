@@ -19,11 +19,14 @@ use rgb_core::{Effect, Error, Lighting, Result, Rgb, Speed, Zone};
 use crate::modules::Module;
 use crate::prefs::Prefs;
 use temps::Temps;
+use usage::UsagePanel;
 
 mod temps;
+mod usage;
 
 const TEMPERATURE_INTERVAL: Duration = Duration::from_secs(2);
-/// How long to wait for input before looking for new temperatures.
+const USAGE_INTERVAL: Duration = Duration::from_secs(1);
+/// How long to wait for input before looking for new readings.
 const TICK: Duration = Duration::from_millis(250);
 
 pub fn run(modules: Vec<Module>) -> Result<()> {
@@ -34,12 +37,13 @@ pub fn run(modules: Vec<Module>) -> Result<()> {
     }
     let prefs = Prefs::default_path().map_or_else(|| Ok(Prefs::default()), Prefs::load)?;
     let mut app = App::new(modules, prefs);
-    app.temps.set_access(rgb_temps::access());
-    let readings = rgb_temps::watch(TEMPERATURE_INTERVAL);
+    app.temps.set_access(rgb_sensors::access());
+    let readings = rgb_sensors::watch(TEMPERATURE_INTERVAL);
+    let usage = rgb_sensors::watch_usage(USAGE_INTERVAL);
     let mut terminal = ratatui::try_init()?;
     let result = {
         let _mouse = MouseCapture::start();
-        app.main_loop(&mut terminal, &readings)
+        app.main_loop(&mut terminal, &readings, &usage)
     };
     ratatui::restore();
     result
@@ -110,6 +114,7 @@ struct App {
     input: Option<String>,
     status: std::result::Result<String, String>,
     temps: Temps,
+    usage: UsagePanel,
     quit: bool,
 }
 
@@ -126,6 +131,7 @@ impl App {
             input: None,
             status: Ok("Ready".into()),
             temps: Temps::new(prefs),
+            usage: UsagePanel::new(),
             quit: false,
         };
         app.refresh();
@@ -136,12 +142,17 @@ impl App {
     fn main_loop(
         &mut self,
         terminal: &mut ratatui::DefaultTerminal,
-        readings: &Receiver<Vec<rgb_temps::Reading>>,
+        readings: &Receiver<Vec<rgb_sensors::Reading>>,
+        usage: &Receiver<rgb_sensors::Usage>,
     ) -> Result<()> {
         let mut redraw = true;
         while !self.quit {
             for r in readings.try_iter() {
                 self.temps.update(r);
+                redraw = true;
+            }
+            for u in usage.try_iter() {
+                self.usage.update(u);
                 redraw = true;
             }
             if redraw {
@@ -432,21 +443,35 @@ impl App {
     }
 
     fn draw(&mut self, f: &mut Frame) {
-        // The temperatures get the rows they need, up to half the screen.
-        let temps_height = self.temps.height().min(f.area().height / 2);
-        let [body, temps, status, help] = Layout::vertical([
+        let screen = f.area();
+        // On a very low screen the controls matter more than the usage.
+        let usage_height = if screen.height < 20 {
+            0
+        } else {
+            UsagePanel::height(screen.width)
+        };
+        // The temperatures get the rows they need, up to half of what is left,
+        // but the lighting controls keep at least 10 where possible.
+        let left = screen.height.saturating_sub(usage_height + 2);
+        let limit = (left / 2).min(left.saturating_sub(10).max(4));
+        let temps_height = self.temps.height().min(limit);
+        let [usage, body, temps, status, help] = Layout::vertical([
+            Constraint::Length(usage_height),
             Constraint::Min(0),
             Constraint::Length(temps_height),
             Constraint::Length(1),
             Constraint::Length(1),
         ])
-        .areas(f.area());
+        .areas(screen);
         let [left, right] =
             Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)])
                 .areas(body);
         let [effects, settings] =
             Layout::vertical([Constraint::Min(4), Constraint::Length(6)]).areas(right);
 
+        if usage_height > 0 {
+            self.usage.draw(f, usage);
+        }
         self.draw_modules(f, left);
         self.draw_effects(f, effects);
         self.draw_settings(f, settings);

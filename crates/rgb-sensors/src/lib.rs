@@ -1,4 +1,4 @@
-//! Reads the temperature sensors of this PC. CPU and motherboard sensors need
+//! Reads the temperature sensors of this PC, and how busy it is. CPU and motherboard sensors need
 //! admin rights and the PawnIO driver; all others work without.
 //!
 //! Each kind of sensor is a [`Source`]; add new ones to [`sources`].
@@ -13,8 +13,11 @@ mod disk;
 mod ioctl;
 mod library;
 mod pawnio;
+mod pdh;
+mod usage;
 
 pub use pawnio::{Access, access};
+pub use usage::{Memory, Usage};
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -54,21 +57,34 @@ fn sources() -> Vec<Box<dyn Source>> {
     all
 }
 
-/// Reads all sensors on a background thread, so a slow driver never blocks the
-/// caller. The thread ends once the receiver is dropped.
+/// Reads all temperatures at this interval.
 pub fn watch(interval: Duration) -> Receiver<Vec<Reading>> {
+    poll(interval, sources, |sources| {
+        let mut readings = Vec::new();
+        for source in sources {
+            source.read(&mut readings);
+        }
+        readings.retain(|r| plausible(r.celsius));
+        readings
+    })
+}
+
+/// Measures processor, graphics card and memory usage at this interval.
+pub fn watch_usage(interval: Duration) -> Receiver<Usage> {
+    poll(interval, usage::Meter::open, usage::Meter::read)
+}
+
+/// Reads on a background thread, so a slow driver never blocks the caller. The
+/// thread ends once the receiver is dropped.
+fn poll<S: 'static, T: Send + 'static>(
+    interval: Duration,
+    open: fn() -> S,
+    read: fn(&mut S) -> T,
+) -> Receiver<T> {
     let (send, receive) = channel();
     std::thread::spawn(move || {
-        let mut sources = sources();
-        loop {
-            let mut readings = Vec::new();
-            for source in &mut sources {
-                source.read(&mut readings);
-            }
-            readings.retain(|r| plausible(r.celsius));
-            if send.send(readings).is_err() {
-                return;
-            }
+        let mut source = open();
+        while send.send(read(&mut source)).is_ok() {
             std::thread::sleep(interval);
         }
     });

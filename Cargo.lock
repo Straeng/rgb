@@ -579,7 +579,7 @@ dependencies = [
  "ratatui",
  "rgb-core",
  "rgb-msi",
- "rgb-temps",
+ "rgb-sensors",
 ]
 
 [[package]]
@@ -599,7 +599,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rgb-temps"
+name = "rgb-sensors"
 version = "0.1.0"
 
 [[package]]

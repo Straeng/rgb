@@ -6,6 +6,7 @@ use std::ptr::null_mut;
 use crate::{Reading, Source, wide_text};
 
 const VENDOR_AMD: u32 = 0x1002;
+const SEGMENT_SIZE: u32 = 3;
 const ADDRESS: u32 = 6;
 const REGISTRY_INFO: u32 = 8;
 const DEVICE_IDS: u32 = 31;
@@ -97,6 +98,34 @@ impl Gpus {
             celsius: perf.temperature as f32 / 10.0,
         })
     }
+}
+
+pub struct VideoCard {
+    /// The part of performance counter names that identifies this card.
+    pub instance: String,
+    /// Bytes of its own memory.
+    pub memory: u64,
+}
+
+/// The card with the most memory of its own, so not the one built into the CPU
+/// if there is another.
+pub fn main_card() -> Option<VideoCard> {
+    let mut best: Option<VideoCard> = None;
+    for adapter in adapters() {
+        // Dedicated video, dedicated system and shared memory.
+        let sizes: Option<[u64; 3]> = query(adapter.handle, SEGMENT_SIZE, [0; 3]);
+        // SAFETY: the handle came from the enumeration and is closed once.
+        unsafe { D3DKMTCloseAdapter(&adapter.handle) };
+        let memory = sizes.map_or(0, |s| s[0]);
+        if memory > best.as_ref().map_or(0, |b| b.memory) {
+            let [low, high] = adapter.luid;
+            best = Some(VideoCard {
+                instance: format!("luid_0x{high:08X}_0x{low:08X}_"),
+                memory,
+            });
+        }
+    }
+    best
 }
 
 fn adapters() -> Vec<Adapter> {

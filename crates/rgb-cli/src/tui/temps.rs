@@ -7,7 +7,7 @@ use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use rgb_core::{Result, Rgb};
-use rgb_temps::{Access, Reading};
+use rgb_sensors::{Access, Reading};
 
 use super::{DIM, color_name, moved, next_color, swatch};
 use crate::prefs::{Levels, Prefs};

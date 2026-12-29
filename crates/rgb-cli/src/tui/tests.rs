@@ -192,8 +192,8 @@ fn draws_at_any_size() {
     }
 }
 
-fn reading(id: &str, celsius: f32) -> rgb_temps::Reading {
-    rgb_temps::Reading {
+fn reading(id: &str, celsius: f32) -> rgb_sensors::Reading {
+    rgb_sensors::Reading {
         id: id.into(),
         name: format!("{id} sensor"),
         celsius,
@@ -348,14 +348,14 @@ fn a_long_list_scrolls_to_the_selection() {
     app.temps.update(many);
     app.pane = Pane::Temps;
     assert!(find(&mut app, "s39").is_none());
-    assert!(find(&mut app, "↑ 0 ↓ 28 more").is_some());
+    assert!(find(&mut app, "↑ 0 ↓ 31 more").is_some());
     press(&mut app, &[Down; 39]);
     assert!(find(&mut app, "> s39").is_some() && find(&mut app, "s00").is_none());
 }
 
 #[test]
 fn missing_sensors_are_explained_only_when_something_can_be_done() {
-    use rgb_temps::Access;
+    use rgb_sensors::Access;
     let mut app = app_with_temps();
     app.temps.set_access(Access::NeedsAdmin);
     assert!(find(&mut app, "Run as admin for CPU").is_some());
@@ -363,4 +363,40 @@ fn missing_sensors_are_explained_only_when_something_can_be_done() {
     assert!(find(&mut app, "Install PawnIO for CPU").is_some());
     app.temps.set_access(Access::Full);
     assert!(find(&mut app, "for CPU and motherboard").is_none());
+}
+
+#[test]
+fn usage_shows_bars_at_the_top_and_keeps_min_and_max() {
+    use rgb_sensors::{Memory, Usage};
+    let gb = |n: u64| n << 30;
+    let usage = |cpu, used| Usage {
+        cpu: Some(cpu),
+        gpu: None,
+        ram: Some(Memory {
+            used: gb(used),
+            total: gb(32),
+        }),
+        vram: None,
+    };
+    let (mut app, _) = app(false);
+    for u in [usage(50.0, 8), usage(5.0, 24), usage(100.0, 16)] {
+        app.usage.update(u);
+    }
+    let text = screen(&mut app, 140, 30);
+    for want in [
+        "100%",
+        "min   5%  max 100%",
+        "16.0/32.0 GB",
+        "min  25%  max  75%",
+    ] {
+        assert!(text.contains(want), "missing {want}:\n{text}");
+    }
+    // GPU and VRAM could not be read.
+    assert_eq!(text.matches("--").count(), 2);
+    let row = |app: &mut App, text| find(app, text).unwrap().1;
+    assert!(row(&mut app, "CPU") < row(&mut app, "All modules"));
+
+    // Stacked on a narrow screen, left out on a very low one.
+    assert!(screen(&mut app, 80, 24).contains("max  75%"));
+    assert!(!screen(&mut app, 80, 18).contains("Usage"));
 }

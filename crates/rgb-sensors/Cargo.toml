@@ -1,4 +1,4 @@
 [package]
-name = "rgb-temps"
+name = "rgb-sensors"
 version.workspace = true
 edition.workspace = true

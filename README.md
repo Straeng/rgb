@@ -1,13 +1,17 @@
 # rgb
 
-Command-line control for PC lighting, with a temperature display. No admin rights or
+Command-line control for PC lighting, with usage and temperature displays. No admin rights or
 drivers needed, except for CPU and motherboard temperatures.
 
 Run `rgb` on its own for the interactive view. It lists each module and its zones;
 pick one, or "All modules" to keep everything in sync, choose an effect and
 colours, and press Enter. The available keys are shown at the bottom.
 
-Below that are the current, lowest and highest temperatures since the program
+At the top are bars for CPU, GPU, RAM and VRAM usage, with the lowest and highest
+values since the program started. With several graphics cards, the one with the most
+memory of its own is shown.
+
+At the bottom are the current, lowest and highest temperatures since the program
 started. Right-click one (or press Enter on it) to hide it or to set its thresholds
 and colours; tick "show hidden" (or press `h`) to get hidden ones back. By default a
 temperature is green below 40 °C, yellow below 60 °C and red from there up. These
@@ -45,14 +49,14 @@ build unless you switch to the MSVC toolchain and C++ Build Tools. This is also 
 | `rgb-core` | Colours, effects, and the `Backend` and `Device` traits |
 | `rgb-hid` | Small Windows USB HID layer |
 | `rgb-msi` | MSI motherboards (185-byte Mystic Light protocol) |
-| `rgb-temps` | Temperature sensors |
+| `rgb-sensors` | Temperature sensors and usage |
 | `rgb-cli` | The `rgb` command and interactive view |
 
 To add a platform, implement `Backend` and `Device` in a new crate and add it to
 `backends()` in `crates/rgb-cli/src/modules.rs`.
 
-To add a kind of temperature sensor, implement `Source` in `rgb-temps` and add it to
-`sources()`. `cargo run -p rgb-temps --example read` prints what is found.
+To add a kind of temperature sensor, implement `Source` in `rgb-sensors` and add it to
+`sources()`. `cargo run -p rgb-sensors --example read` prints what is found.
 
 ## Temperature sensors
 
@@ -65,7 +69,7 @@ installed: Intel CPU package and cores, and motherboards with a Nuvoton NCT6687D
 (many MSI boards). The panel says so when either is missing. The names of the board
 sensors follow MSI's usual wiring; one with nothing connected can show an odd value.
 
-The two PawnIO modules used are in `crates/rgb-temps/pawnio` and are built into the
+The two PawnIO modules used are in `crates/rgb-sensors/pawnio` and are built into the
 program. The motherboard chip is only read: fan control and its settings are never
 written, and it is locked against other monitoring programs while being read.
 

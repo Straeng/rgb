@@ -10,4 +10,4 @@ edition = "2024"
 rgb-core = { path = "crates/rgb-core" }
 rgb-hid = { path = "crates/rgb-hid" }
 rgb-msi = { path = "crates/rgb-msi" }
-rgb-temps = { path = "crates/rgb-temps" }
+rgb-sensors = { path = "crates/rgb-sensors" }
