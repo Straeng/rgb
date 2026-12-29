@@ -12,6 +12,7 @@ mod d3dkmt;
 mod disk;
 mod ioctl;
 mod library;
+mod nct6798;
 mod pawnio;
 mod pdh;
 mod usage;
@@ -19,6 +20,7 @@ mod usage;
 pub use pawnio::{Access, access};
 pub use usage::{Memory, Usage};
 
+use rgb_core::log::line;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -37,32 +39,43 @@ trait Source {
 
 /// Sources whose hardware or driver is missing are left out.
 fn sources() -> Vec<Box<dyn Source>> {
+    line(format_args!("sensors: driver access {:?}", access()));
     let mut all: Vec<Box<dyn Source>> = Vec::new();
-    if let Some(cpu) = cpu::Cpu::open() {
-        all.push(Box::new(cpu));
-    }
-    if let Some(board) = board::Board::open() {
-        all.push(Box::new(board));
-    }
+    add(&mut all, "Intel CPU", cpu::Cpu::open());
+    add(&mut all, "NCT6687D board chip", board::Board::open());
+    add(&mut all, "NCT6798D board chip", nct6798::Nct6798::open());
     let adl = adl::Adl::open();
     let skip_amd = adl.is_some();
-    if let Some(adl) = adl {
-        all.push(Box::new(adl));
-    }
+    add(&mut all, "AMD library", adl);
     all.push(Box::new(d3dkmt::Gpus { skip_amd }));
     all.push(Box::new(disk::Disks));
-    if let Some(acpi) = acpi::ThermalZones::open() {
-        all.push(Box::new(acpi));
-    }
+    add(&mut all, "ACPI zones", acpi::ThermalZones::open());
     all
+}
+
+fn add<S: Source + 'static>(all: &mut Vec<Box<dyn Source>>, name: &str, source: Option<S>) {
+    let state = if source.is_some() { "found" } else { "not available" };
+    line(format_args!("sensors: {name} {state}"));
+    if let Some(source) = source {
+        all.push(Box::new(source));
+    }
 }
 
 /// Reads all temperatures at this interval.
 pub fn watch(interval: Duration) -> Receiver<Vec<Reading>> {
-    poll(interval, sources, |sources| {
+    let open = || (sources(), false);
+    poll(interval, open, |(sources, logged)| {
         let mut readings = Vec::new();
         for source in sources {
             source.read(&mut readings);
+        }
+        // The first round only, so the log does not grow while running.
+        if !*logged {
+            for r in &readings {
+                // The name, as some ids hold serial numbers.
+                line(format_args!("sensors: {} = {:.1} C", r.name, r.celsius));
+            }
+            *logged = true;
         }
         readings.retain(|r| plausible(r.celsius));
         readings

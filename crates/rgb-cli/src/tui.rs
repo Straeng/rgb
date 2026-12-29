@@ -14,7 +14,7 @@ use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
-use rgb_core::{Effect, Error, Lighting, Result, Rgb, Speed, Zone};
+use rgb_core::{Effect, Error, Lighting, Result, Rgb, Speed, Zone, log};
 
 use crate::modules::Module;
 use crate::prefs::Prefs;
@@ -29,7 +29,8 @@ const USAGE_INTERVAL: Duration = Duration::from_secs(1);
 /// How long to wait for input before looking for new readings.
 const TICK: Duration = Duration::from_millis(250);
 
-pub fn run(modules: Vec<Module>) -> Result<()> {
+/// `check` is the result of the hardware check, shown until something happens.
+pub fn run(modules: Vec<Module>, check: String) -> Result<()> {
     if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
         return Err(Error::Unsupported(
             "the interactive view needs a terminal; see 'rgb --help' for commands".into(),
@@ -37,6 +38,10 @@ pub fn run(modules: Vec<Module>) -> Result<()> {
     }
     let prefs = Prefs::default_path().map_or_else(|| Ok(Prefs::default()), Prefs::load)?;
     let mut app = App::new(modules, prefs);
+    // A failure to read a device matters more than the summary.
+    if app.status.is_ok() {
+        app.status = Ok(check);
+    }
     app.temps.set_access(rgb_sensors::access());
     let readings = rgb_sensors::watch(TEMPERATURE_INTERVAL);
     let usage = rgb_sensors::watch_usage(USAGE_INTERVAL);
@@ -429,6 +434,10 @@ impl App {
         } else {
             Err(errors.join("; "))
         };
+        match &self.status {
+            Ok(message) => log::line(format_args!("view: {message}")),
+            Err(message) => log::line(format_args!("view: error: {message}")),
+        }
         self.refresh();
         self.load_selected();
     }

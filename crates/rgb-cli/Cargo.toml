@@ -8,6 +8,7 @@ name = "rgb"
 path = "src/main.rs"
 
 [dependencies]
+rgb-asus.workspace = true
 rgb-core.workspace = true
 rgb-msi.workspace = true
 rgb-sensors.workspace = true

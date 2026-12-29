@@ -570,6 +570,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rgb-asus"
+version = "0.1.0"
+dependencies = [
+ "rgb-core",
+ "rgb-hid",
+]
+
+[[package]]
 name = "rgb-cli"
 version = "0.1.0"
 dependencies = [
@@ -577,6 +585,7 @@ dependencies = [
  "parking_lot",
  "parking_lot_core",
  "ratatui",
+ "rgb-asus",
  "rgb-core",
  "rgb-msi",
  "rgb-sensors",
@@ -601,6 +610,9 @@ dependencies = [
 [[package]]
 name = "rgb-sensors"
 version = "0.1.0"
+dependencies = [
+ "rgb-core",
+]
 
 [[package]]
 name = "rustc_version"
