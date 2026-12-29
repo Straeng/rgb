@@ -1,4 +1,4 @@
-//! Minimal Windows HID access: find devices and exchange feature reports.
+//! Minimal Windows HID access: find devices and exchange reports.
 //!
 //! Uses only `kernel32` and `setupapi`, whose import libraries ship with the
 //! Rust GNU toolchain, so no separate C++ build tools are needed.
@@ -10,6 +10,9 @@ use std::io::{Error, Result};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::ptr::{null, null_mut};
+use std::time::Duration;
+
+mod reports;
 
 type Handle = *mut c_void;
 
@@ -221,5 +224,31 @@ impl HidDevice {
         } else {
             Ok(())
         }
+    }
+}
+
+impl HidDevice {
+    /// Opens a device for [`HidDevice::write_report`] and
+    /// [`HidDevice::read_report`], whose reads can time out. Such a handle
+    /// cannot be used for feature reports.
+    pub fn open_reports(path: &str) -> Result<Self> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(FILE_SHARE_READ_WRITE)
+            .custom_flags(reports::FILE_FLAG_OVERLAPPED)
+            .open(path)
+            .map(HidDevice)
+    }
+
+    /// Sends an output report. `buf[0]` is the report ID, and `buf` must be as
+    /// long as the device's output report.
+    pub fn write_report(&self, buf: &[u8], timeout: Duration) -> Result<()> {
+        reports::write(&self.0, buf, timeout)
+    }
+
+    /// Waits for the next input report; `None` if none came in time.
+    pub fn read_report(&self, buf: &mut [u8], timeout: Duration) -> Result<Option<usize>> {
+        reports::read(&self.0, buf, timeout)
     }
 }

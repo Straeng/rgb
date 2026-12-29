@@ -49,7 +49,7 @@ const NAMES: [&str; 11] = [
 ];
 
 /// Raw access to the chip, replaced by a fake in tests.
-trait Io {
+pub(crate) trait Io {
     fn select_slot(&self, slot: u8) -> Result<()>;
     /// Lets the driver look up which ports the chip uses.
     fn find_ports(&self) -> Result<()>;
@@ -195,10 +195,10 @@ unsafe extern "system" {
 
 /// The lock hardware monitors such as FanControl and HWiNFO share, so that two
 /// programs do not use the chip at the same time.
-struct BusLock(*mut c_void);
+pub(crate) struct BusLock(*mut c_void);
 
 impl BusLock {
-    fn open() -> Option<Self> {
+    pub(crate) fn open() -> Option<Self> {
         let name = wide(r"Global\Access_ISABUS.HTP.Method");
         // SAFETY: `name` is NUL-terminated.
         let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
@@ -206,7 +206,7 @@ impl BusLock {
     }
 
     /// `None` if another program keeps the lock too long.
-    fn hold<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+    pub(crate) fn hold<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
         struct Held(*mut c_void);
         impl Drop for Held {
             fn drop(&mut self) {

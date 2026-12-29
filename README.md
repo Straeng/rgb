@@ -34,6 +34,13 @@ rgb backup my.bin / rgb restore my.bin
 Changes last until power-off. Add `--save` to `set`, `off` or `effect` to keep
 them; this writes to the board's flash, so don't use it in scripts or loops.
 
+## Logging
+
+The program logs to `%APPDATA%\rgb\rgb.log`: the hardware check, lighting messages, which
+temperature sensors were found with their first readings, and errors. If the file is over 1 MB at
+startup, it is renamed to `rgb.old.log` and a new one is started. Use `--log <file>` or `RGB_LOG` to
+log elsewhere, or set either to `off` to log nothing.
+
 ## Build
 
 `cargo build --release` gives `target/release/rgb.exe`. It builds with the
@@ -48,12 +55,13 @@ build unless you switch to the MSVC toolchain and C++ Build Tools. This is also 
 |---|---|
 | `rgb-core` | Colours, effects, and the `Backend` and `Device` traits |
 | `rgb-hid` | Small Windows USB HID layer |
+| `rgb-asus` | ASUS motherboards (Aura USB controller) |
 | `rgb-msi` | MSI motherboards (185-byte Mystic Light protocol) |
 | `rgb-sensors` | Temperature sensors and usage |
 | `rgb-cli` | The `rgb` command and interactive view |
 
 To add a platform, implement `Backend` and `Device` in a new crate and add it to
-`backends()` in `crates/rgb-cli/src/modules.rs`.
+`backends()` in `crates/rgb-cli/src/modules.rs`. See "Safety" for what it must do.
 
 To add a kind of temperature sensor, implement `Source` in `rgb-sensors` and add it to
 `sources()`. `cargo run -p rgb-sensors --example read` prints what is found.
@@ -66,14 +74,40 @@ zones. ACPI zones are often a fixed value rather than a real measurement.
 
 Shown when `rgb` runs as admin and the [PawnIO](https://pawnio.eu) driver is
 installed: Intel CPU package and cores, and motherboards with a Nuvoton NCT6687D chip
-(many MSI boards). The panel says so when either is missing. The names of the board
-sensors follow MSI's usual wiring; one with nothing connected can show an odd value.
+(many MSI boards) or NCT6798D chip (ASUS PRIME Z690-A). The panel says so when either is missing. On the NCT6687D,
+sensor names follow MSI's usual wiring; on the NCT6798D they are the chip's input names.
+An input with nothing connected can show an odd value.
 
 The two PawnIO modules used are in `crates/rgb-sensors/pawnio` and are built into the
 program. The motherboard chip is only read: fan control and its settings are never
-written, and it is locked against other monitoring programs while being read.
+written, and it is locked against other monitoring programs while being read. The one
+exception: if the firmware has locked the NCT6798D monitor ports, that lock bit is
+cleared until the next restart.
 
 Memory modules are left alone on purpose.
+
+## Safety
+
+At startup the program reads the motherboard model and looks for lighting hardware.
+This changes nothing. Each backend keeps two rules of its own:
+
+- Only hardware it has been verified against is opened.
+- Every message is checked before it is sent. ASUS allows only the known questions
+  and lighting commands (`rgb-asus/src/guard.rs`). MSI refuses any change outside the
+  lighting settings of known zones, including from a backup file.
+
+This lowers the risk of harming hardware but cannot rule it out.
+
+## ASUS notes
+
+- Supported: PRIME Z690-A (Aura USB controller `0B05:19AF`). Other boards are never opened.
+- Zones: `onboard` (the board's lights and 12 V RGB headers together) and `argb1`
+  onwards (addressable headers).
+- Effects: static, breathing, flashing and rainbow-wave. There is no speed or second
+  colour, and built-in colours cannot be dimmed.
+- The controller cannot report what it is showing, so there is no backup or restore.
+- `--save` stores what every zone is showing at that moment.
+- Protocol facts come from OpenRGB's source.
 
 ## MSI notes
 

@@ -1,0 +1,8 @@
+[package]
+name = "rgb-asus"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rgb-core.workspace = true
+rgb-hid.workspace = true

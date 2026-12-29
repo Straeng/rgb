@@ -3,7 +3,7 @@
 mod packet;
 
 use packet::{LEN, Packet, REPORT_ID, ZONES_7D30, ZoneDef};
-use rgb_core::{Backend, Device, Effect, Error, Lighting, Result, Zone};
+use rgb_core::{Backend, Device, Effect, Error, Host, Lighting, Result, Zone, log};
 use rgb_hid::HidDevice;
 
 const MSI_VID: u16 = 0x1462;
@@ -30,7 +30,8 @@ impl Backend for MsiBackend {
         "msi"
     }
 
-    fn discover(&self) -> Result<Vec<Box<dyn Device>>> {
+    // The product ID is specific to the board, so the host is not needed.
+    fn discover(&self, _: &Host) -> Result<Vec<Box<dyn Device>>> {
         let mut devices: Vec<Box<dyn Device>> = Vec::new();
         for board in BOARDS {
             for path in rgb_hid::find(MSI_VID, board.pid)? {
@@ -61,6 +62,7 @@ impl Port for HidDevice {
     fn write(&self, packet: &Packet) -> Result<()> {
         let mut buf = [0u8; MAX_FEATURE_LEN];
         buf[..LEN].copy_from_slice(packet.bytes());
+        log::bytes("msi sent", packet.bytes());
         Ok(self.set_feature(&buf)?)
     }
 }
@@ -72,6 +74,7 @@ struct Motherboard<P> {
 
 impl<P: Port> Motherboard<P> {
     fn send(&self, current: &Packet, new: &Packet) -> Result<()> {
+        current.check_change(new, self.board.zones)?;
         // MSI's own software sends the old state before the new one.
         self.port.write(current)?;
         self.port.write(new)

@@ -7,6 +7,7 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
+rgb-asus = { path = "crates/rgb-asus" }
 rgb-core = { path = "crates/rgb-core" }
 rgb-hid = { path = "crates/rgb-hid" }
 rgb-msi = { path = "crates/rgb-msi" }

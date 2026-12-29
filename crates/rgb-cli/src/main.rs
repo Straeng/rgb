@@ -1,3 +1,4 @@
+mod host;
 mod modules;
 mod prefs;
 mod tui;
@@ -6,12 +7,15 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use rgb_core::{Device, Effect, Error, Lighting, Result, Rgb, Speed};
+use rgb_core::{Device, Effect, Error, Lighting, Result, Rgb, Speed, log};
 
 /// Control the RGB lighting of this PC. Without a command, opens the interactive view.
 #[derive(Parser)]
 #[command(name = "rgb", version)]
 struct Cli {
+    /// Log to this file instead of %APPDATA%\rgb\rgb.log; "off" logs nothing
+    #[arg(long, global = true, value_name = "FILE")]
+    log: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -81,20 +85,45 @@ struct Target {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse().command.unwrap_or(Command::Tui)) {
+    let cli = Cli::parse();
+    if let Some(path) = log_path(cli.log) {
+        log::to(path);
+    }
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    log::line(format_args!("start: rgb {}", args.join(" ")));
+    match run(cli.command.unwrap_or(Command::Tui)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            log::line(format_args!("error: {e}"));
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
+/// `--log`, else `%RGB_LOG%`, else next to the temperature settings.
+fn log_path(chosen: Option<PathBuf>) -> Option<PathBuf> {
+    chosen
+        .or_else(|| std::env::var_os("RGB_LOG").map(PathBuf::from))
+        .or_else(|| {
+            Some(PathBuf::from(std::env::var_os("APPDATA")?).join(r"rgb\rgb.log"))
+        })
+        .filter(|path| path.as_os_str() != "off")
+}
+
 fn run(command: Command) -> Result<()> {
     if let Command::Tui = command {
-        return tui::run(modules::discover());
+        let host = host::detect();
+        let modules = modules::discover(&host);
+        let check = host::summary(&host, &modules);
+        return tui::run(modules, check);
     }
-    let devices = discover()?;
+    let host = host::detect();
+    let modules = modules::discover(&host);
+    if let Command::List = command {
+        println!("{}", host::summary(&host, &modules));
+    }
+    let devices = devices(modules)?;
     match command {
         Command::Tui => unreachable!("handled above"),
         Command::List => {
@@ -153,9 +182,9 @@ fn run(command: Command) -> Result<()> {
     }
 }
 
-fn discover() -> Result<Vec<Box<dyn Device>>> {
+fn devices(modules: Vec<modules::Module>) -> Result<Vec<Box<dyn Device>>> {
     let mut devices = Vec::new();
-    for module in modules::discover() {
+    for module in modules {
         if let Some(e) = module.error {
             eprintln!("warning: {} backend: {e}", module.name);
         }

@@ -2,3 +2,6 @@
 name = "rgb-sensors"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+rgb-core.workspace = true

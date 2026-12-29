@@ -3,6 +3,8 @@
 //! To support a new platform, create a crate that implements [`Backend`] and
 //! [`Device`], then register the backend in `rgb-cli`.
 
+pub mod log;
+
 use std::{fmt, str::FromStr};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -206,10 +208,21 @@ pub struct Zone {
     pub effects: &'static [Effect],
 }
 
+/// The PC the program is running on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Host {
+    pub board_vendor: String,
+    pub board: String,
+}
+
 /// Finds the devices of one hardware platform.
+///
+/// A backend must only open hardware it has been verified against, and must
+/// check every message before sending it.
 pub trait Backend {
     fn name(&self) -> &'static str;
-    fn discover(&self) -> Result<Vec<Box<dyn Device>>>;
+    /// Must not change anything on the hardware.
+    fn discover(&self, host: &Host) -> Result<Vec<Box<dyn Device>>>;
 }
 
 /// One controllable piece of hardware.

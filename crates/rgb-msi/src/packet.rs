@@ -136,6 +136,25 @@ impl Packet {
         self.0[SAVE] = save as u8;
     }
 
+    /// Refuses a new report that differs from this one anywhere but in the
+    /// lighting of known zones, such as from a damaged or edited backup.
+    pub fn check_change(&self, new: &Packet, zones: &[ZoneDef]) -> Result<()> {
+        let blocks = || zones.iter().map(|z| z.offset).chain(ONBOARD_LEDS);
+        for at in 0..SAVE {
+            let mut changed = self.0[at] ^ new.0[at];
+            // The board sets this bit by itself after a write.
+            if at == 62 {
+                changed &= !(1 << 2);
+            }
+            if changed != 0 && !blocks().any(|start| (start..=start + FLAGS).contains(&at)) {
+                return Err(Error::Unsupported(format!(
+                    "refused to change byte {at}, which is not a known lighting setting"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn apply(&mut self, zones: &[ZoneDef], changes: &[(&str, Lighting)]) -> Result<()> {
         let onboard_effect = changes
             .iter()
