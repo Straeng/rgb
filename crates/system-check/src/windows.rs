@@ -56,8 +56,12 @@ pub fn command(program: &str) -> Command {
     command
 }
 
+/// Without the user's module folder, as anyone running as the user can write
+/// there and this may run as admin.
 pub fn powershell() -> Command {
-    command(&system32(r"WindowsPowerShell\v1.0\powershell.exe"))
+    let mut command = command(&system32(r"WindowsPowerShell\v1.0\powershell.exe"));
+    command.env("PSModulePath", system32(r"WindowsPowerShell\v1.0\Modules"));
+    command
 }
 
 pub struct Volume {
