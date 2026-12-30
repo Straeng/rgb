@@ -41,6 +41,62 @@ temperature sensors were found with their first readings, and errors. If the fil
 startup, it is renamed to `rgb.old.log` and a new one is started. Use `--log <file>` or `RGB_LOG` to
 log elsewhere, or set either to `off` to log nothing.
 
+## System check
+
+A separate program that reads hardware settings and changes none of them.
+
+```
+system-check                      console: overview, plots, checks, problems and versions
+system-check monitor --csv a.csv  the same, also adding the figures to a file
+system-check report               print hardware, readings and what has happened
+system-check report --save        save that to a file on the desktop, to send
+```
+
+In the console, `1` to `5` change page, On the plots page, `h` switches between the live readings and the last 1, 6 or
+24 hours recorded by the watcher.
+Tabs, list rows, column headings and the keys at the bottom can be clicked, and
+the wheel moves through lists. `m` turns the mouse off, to select and copy text.
+The problems page shows each program's CPU, memory, disk and network use; `s`
+sorts. Network use per program needs admin.
+`p` pauses the screen and `q` quits.
+Plots are braille in Windows Terminal and box-drawing lines elsewhere; `g` switches.
+The problems page lists the busiest programs, time spent in drivers and the errors
+Windows recorded in the last seven days.
+The overview shows clock speeds and whether the CPU or GPU is being slowed down
+(the CPU part needs admin). Checks include NVMe drive wear and Secure Boot, memory
+integrity and fast startup. The versions page lists BIOS, driver and firmware
+versions and where newer ones are published; nothing is looked up online.
+
+To send someone a report, press `r` in the console, or use `report --save`. Run as
+admin to include temperatures, fans and the id of the board's monitoring chip. User
+and PC names are taken out, but it lists programs that crashed and USB devices,
+so read it before sending.
+
+### Watching in the background
+
+```
+system-check watch                icon beside the clock, until stopped
+system-check install              start it at every sign-in (admin PowerShell)
+system-check install --basic      the same, but the watcher runs without admin
+system-check uninstall            remove it again
+```
+
+Its icon is a pulse line: green when all is well, yellow when something is warm,
+and on red after a notification until you open the console.
+
+The watcher notifies about high temperatures, heat throttling, stopped fans, drive
+problems, low disk space and hardware errors Windows records. Alerts and one line
+of figures a minute (the highest values, kept 14 days) go to
+`%APPDATA%\rgb\system-check`, and the console shows the latest alerts when opened.
+
+`install` copies the program to `Program Files`, so run it again after building a
+new version.
+
+Build it with `cargo build --release -p system-check`. CPU temperatures, motherboard
+temperatures and fan speeds need admin rights and PawnIO. Fan speeds are only read on
+the NCT6798D. The memory rating is worked out from the part number (Corsair, G.Skill and
+Kingston). Graphics settings need an NVIDIA card.
+
 ## Build
 
 `cargo build --release` gives `target/release/rgb.exe`. It builds with the
@@ -59,6 +115,7 @@ build unless you switch to the MSVC toolchain and C++ Build Tools. This is also 
 | `rgb-msi` | MSI motherboards (185-byte Mystic Light protocol) |
 | `rgb-sensors` | Temperature sensors and usage |
 | `rgb-cli` | The `rgb` command and interactive view |
+| `system-check` | Separate program that checks hardware settings and plots sensors |
 
 To add a platform, implement `Backend` and `Device` in a new crate and add it to
 `backends()` in `crates/rgb-cli/src/modules.rs`. See "Safety" for what it must do.

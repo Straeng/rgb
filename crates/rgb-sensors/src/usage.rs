@@ -16,6 +16,11 @@ pub struct Memory {
 pub struct Usage {
     /// Percent.
     pub cpu: Option<f32>,
+    /// Average over all cores, including any boost.
+    pub cpu_mhz: Option<f32>,
+    /// Bytes a second received and sent, all adapters together.
+    pub received: Option<f64>,
+    pub sent: Option<f64>,
     /// Percent, for the busiest part of the card, as in Task Manager.
     pub gpu: Option<f32>,
     pub ram: Option<Memory>,
@@ -52,6 +57,10 @@ pub struct Meter {
     card: Option<VideoCard>,
     engines: Option<Counter>,
     video_memory: Option<Counter>,
+    frequency: Option<Counter>,
+    performance: Option<Counter>,
+    received: Option<Counter>,
+    sent: Option<Counter>,
 }
 
 impl Meter {
@@ -61,6 +70,11 @@ impl Meter {
             card: None,
             engines: Counter::open(r"\GPU Engine(*)\Utilization Percentage"),
             video_memory: Counter::open(r"\GPU Adapter Memory(*)\Dedicated Usage"),
+            // The nominal speed, and how much of it is reached.
+            frequency: Counter::open(r"\Processor Information(_Total)\Processor Frequency"),
+            performance: Counter::open(r"\Processor Information(_Total)\% Processor Performance"),
+            received: Counter::open(r"\Network Interface(*)\Bytes Received/sec"),
+            sent: Counter::open(r"\Network Interface(*)\Bytes Sent/sec"),
         }
     }
 
@@ -73,13 +87,16 @@ impl Meter {
             .and_then(|(last, now)| busy_percent(last, now));
         self.last = now;
 
-        let card = self.card.take().or_else(d3dkmt::main_card);
         let engines = self.engines.as_mut().map(Counter::read).unwrap_or_default();
         let memory = self
             .video_memory
             .as_mut()
             .map(Counter::read)
             .unwrap_or_default();
+        let card = self
+            .card
+            .take()
+            .or_else(|| counted_card(d3dkmt::cards(), &memory));
         let (mut gpu, mut vram) = (None, None);
         if let Some(card) = &card {
             gpu = busiest_engine(&engines, &card.instance);
@@ -94,8 +111,26 @@ impl Meter {
         // A driver restart gives the card a new name, so look it up again.
         self.card = card.filter(|_| vram.is_some());
 
+        let first = |counter: &mut Option<Counter>| Some(counter.as_mut()?.read().first()?.1);
+        let (frequency, performance) = (first(&mut self.frequency), first(&mut self.performance));
+        let cpu_mhz = frequency
+            .zip(performance)
+            .map(|(mhz, percent)| (mhz * percent / 100.0) as f32)
+            .filter(|mhz| *mhz > 0.0);
+
+        // Tunnels carry what a real adapter carries too.
+        let total = |counter: &mut Option<Counter>| {
+            let values = counter.as_mut()?.read();
+            let real = values.iter().filter(|(name, _)| !name.contains("Tunnel"));
+            (!values.is_empty()).then(|| real.map(|(_, v)| v).sum())
+        };
+        let (received, sent) = (total(&mut self.received), total(&mut self.sent));
+
         Usage {
+            received,
+            sent,
             cpu,
+            cpu_mhz,
             gpu,
             ram: ram(),
             vram,
@@ -129,6 +164,14 @@ fn ram() -> Option<Memory> {
         used: status.total.saturating_sub(status.available),
         total: status.total,
     })
+}
+
+/// The first card Windows keeps memory counters for, which leaves out virtual
+/// adapters.
+fn counted_card(cards: Vec<VideoCard>, memory: &[(String, f64)]) -> Option<VideoCard> {
+    cards
+        .into_iter()
+        .find(|card| memory.iter().any(|(name, _)| name.contains(&card.instance)))
 }
 
 /// Each process has its own share of each engine (3D, video, copy...). Adds up
@@ -171,6 +214,17 @@ mod tests {
         .map(|(n, v)| (n.to_string(), v));
         assert_eq!(busiest_engine(&values, "luid_0x0_0xA_"), Some(35.0));
         assert_eq!(busiest_engine(&values, "luid_0x0_0xC_"), None);
+    }
+
+    #[test]
+    fn a_card_without_counters_is_passed_over() {
+        let card = |instance: &str, memory| VideoCard {
+            instance: instance.into(),
+            memory,
+        };
+        let cards = vec![card("luid_0xA_", 12), card("luid_0xB_", 12)];
+        let counters = [("luid_0xB_phys_0".to_string(), 2.0)];
+        assert_eq!(counted_card(cards, &counters).unwrap().instance, "luid_0xB_");
     }
 
     #[test]

@@ -370,6 +370,9 @@ fn usage_shows_bars_at_the_top_and_keeps_min_and_max() {
     use rgb_sensors::{Memory, Usage};
     let gb = |n: u64| n << 30;
     let usage = |cpu, used| Usage {
+        cpu_mhz: None,
+        received: None,
+        sent: None,
         cpu: Some(cpu),
         gpu: None,
         ram: Some(Memory {

@@ -9,6 +9,9 @@ use crate::wide_text;
 const PDH_OK: u32 = 0;
 const PDH_MORE_DATA: u32 = 0x8000_07D2;
 const PDH_FMT_DOUBLE: u32 = 0x200;
+/// Without this, percentages above 100 are cut off.
+const PDH_FMT_NOCAP100: u32 = 0x8000;
+const FORMAT: u32 = PDH_FMT_DOUBLE | PDH_FMT_NOCAP100;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -74,7 +77,7 @@ impl Counter {
             (self.collect)(self.query) == PDH_OK
                 && (self.values)(
                     self.counter,
-                    PDH_FMT_DOUBLE,
+                    FORMAT,
                     &mut bytes,
                     &mut count,
                     null_mut(),
@@ -89,7 +92,7 @@ impl Counter {
         let status = unsafe {
             (self.values)(
                 self.counter,
-                PDH_FMT_DOUBLE,
+                FORMAT,
                 &mut bytes,
                 &mut count,
                 buf.as_mut_ptr().cast(),

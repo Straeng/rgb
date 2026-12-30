@@ -783,6 +783,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "system-check"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ratatui",
+ "rgb-core",
+ "rgb-sensors",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"

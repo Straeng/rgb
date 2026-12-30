@@ -5,6 +5,7 @@ use std::ptr::null_mut;
 
 use crate::{Reading, Source, wide_text};
 
+const UNNAMED: &str = "GPU";
 const VENDOR_AMD: u32 = 0x1002;
 const SEGMENT_SIZE: u32 = 3;
 const ADDRESS: u32 = 6;
@@ -62,14 +63,28 @@ pub struct Gpus {
 
 impl Source for Gpus {
     fn read(&mut self, out: &mut Vec<Reading>) {
+        let mut found = Vec::new();
         for adapter in adapters() {
-            if let Some(reading) = self.read_one(adapter.handle) {
-                out.push(reading);
-            }
+            found.extend(self.read_one(adapter.handle));
             // SAFETY: the handle came from the enumeration and is closed once.
             unsafe { D3DKMTCloseAdapter(&adapter.handle) };
         }
+        drop_copies(&mut found);
+        out.append(&mut found);
     }
+}
+
+/// Virtual adapters repeat a real card's reading under another bus address,
+/// without a name. Those go if a named card of the same model is there.
+fn drop_copies(found: &mut Vec<Reading>) {
+    // The id up to the last slash is the model.
+    let model = |id: &str| id.rsplit_once('/').map_or(id, |(model, _)| model).to_string();
+    let named: Vec<_> = found
+        .iter()
+        .filter(|r| r.name != UNNAMED)
+        .map(|r| model(&r.id))
+        .collect();
+    found.retain(|r| r.name != UNNAMED || !named.contains(&model(&r.id)));
 }
 
 impl Gpus {
@@ -88,7 +103,7 @@ impl Gpus {
         let name = query(handle, REGISTRY_INFO, [0u16; 260 * 4])
             .map(|s| wide_text(&s[..260]))
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "GPU".into());
+            .unwrap_or_else(|| UNNAMED.into());
         Some(Reading {
             id: format!(
                 "gpu/{:04x}:{:04x}/{bus}.{device}.{function}",
@@ -107,25 +122,26 @@ pub struct VideoCard {
     pub memory: u64,
 }
 
-/// The card with the most memory of its own, so not the one built into the CPU
-/// if there is another.
-pub fn main_card() -> Option<VideoCard> {
-    let mut best: Option<VideoCard> = None;
+/// Cards with memory of their own, the one with most first. Some are virtual
+/// adapters that claim a real card's memory.
+pub fn cards() -> Vec<VideoCard> {
+    let mut found = Vec::new();
     for adapter in adapters() {
         // Dedicated video, dedicated system and shared memory.
         let sizes: Option<[u64; 3]> = query(adapter.handle, SEGMENT_SIZE, [0; 3]);
         // SAFETY: the handle came from the enumeration and is closed once.
         unsafe { D3DKMTCloseAdapter(&adapter.handle) };
         let memory = sizes.map_or(0, |s| s[0]);
-        if memory > best.as_ref().map_or(0, |b| b.memory) {
+        if memory > 0 {
             let [low, high] = adapter.luid;
-            best = Some(VideoCard {
+            found.push(VideoCard {
                 instance: format!("luid_0x{high:08X}_0x{low:08X}_"),
                 memory,
             });
         }
     }
-    best
+    found.sort_by_key(|card| std::cmp::Reverse(card.memory));
+    found
 }
 
 fn adapters() -> Vec<Adapter> {
@@ -160,3 +176,25 @@ fn query<T>(adapter: u32, kind: u32, mut data: T) -> Option<T> {
 }
 
 const _: () = assert!(size_of::<PerfData>() == 64);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unnamed_copy_of_a_card_is_dropped() {
+        let reading = |id: &str, name: &str| Reading {
+            id: id.into(),
+            name: name.into(),
+            celsius: 40.0,
+        };
+        let mut found = vec![
+            reading("gpu/10de:2786/0.0.0", UNNAMED),
+            reading("gpu/10de:2786/1.0.0", "RTX"),
+            reading("gpu/8086:4680/0.2.0", UNNAMED),
+        ];
+        drop_copies(&mut found);
+        let ids: Vec<_> = found.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["gpu/10de:2786/1.0.0", "gpu/8086:4680/0.2.0"]);
+    }
+}

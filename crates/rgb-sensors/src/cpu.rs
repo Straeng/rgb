@@ -34,6 +34,28 @@ unsafe extern "system" {
     fn GetLogicalProcessorInformationEx(kind: u32, buffer: *mut c_void, len: *mut u32) -> i32;
 }
 
+/// Whether the processor is being slowed down, and whether it has been earlier
+/// since it started.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Throttle {
+    pub heat: bool,
+    pub heat_earlier: bool,
+    pub power: bool,
+    pub power_earlier: bool,
+}
+
+/// Decodes IA32_PACKAGE_THERM_STATUS.
+fn throttle(status: u64) -> Throttle {
+    let bit = |n: u32| status & (1 << n) != 0;
+    Throttle {
+        // Its own thermal control, or another part of the board asking.
+        heat: bit(0) || bit(2),
+        heat_earlier: bit(1) || bit(3),
+        power: bit(10),
+        power_earlier: bit(11),
+    }
+}
+
 struct Core {
     id: String,
     name: String,
@@ -58,6 +80,13 @@ impl Cpu {
             core.limit > 0.0
         });
         (!cores.is_empty()).then_some(Cpu { module, cores })
+    }
+
+    pub fn throttle(&self) -> Option<Throttle> {
+        let first = self.cores.first()?;
+        on(first.affinity, || read(&self.module, PACKAGE_STATUS))
+            .flatten()
+            .map(throttle)
     }
 }
 
@@ -190,6 +219,14 @@ mod tests {
         // Valid, 58 below the limit.
         assert_eq!(celsius(0x883A_0000, 100.0), Some(42.0));
         assert_eq!(celsius(0x083A_0000, 100.0), None);
+    }
+
+    #[test]
+    fn decodes_throttling() {
+        assert_eq!(throttle(0x883A_0000), Throttle::default());
+        let slowed = throttle(0b1100_0000_0010);
+        assert!(slowed.heat_earlier && slowed.power && slowed.power_earlier);
+        assert!(!slowed.heat);
     }
 
     fn record(class: u8, mask: u64) -> Vec<u8> {
