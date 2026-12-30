@@ -17,6 +17,9 @@ mod pawnio;
 mod pdh;
 mod usage;
 
+pub use cpu::Throttle;
+pub use nct6798::chip_ids;
+pub use disk::{DriveHealth, drive_health};
 pub use pawnio::{Access, access};
 pub use usage::{Memory, Usage};
 
@@ -30,6 +33,29 @@ pub struct Reading {
     pub id: String,
     pub name: String,
     pub celsius: f32,
+}
+
+/// A fan input of the motherboard chip.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fan {
+    pub number: usize,
+    /// 0 when nothing is turning.
+    pub rpm: u32,
+}
+
+/// Reads fan speeds at this interval. Always empty without admin rights, PawnIO
+/// or a chip whose fans can be read.
+pub fn watch_fans(interval: Duration) -> Receiver<Vec<Fan>> {
+    poll(interval, nct6798::Nct6798::open, |chip| {
+        chip.as_mut().map(nct6798::Nct6798::fans).unwrap_or_default()
+    })
+}
+
+/// `None` without admin rights, PawnIO or an Intel CPU.
+pub fn watch_throttle(interval: Duration) -> Receiver<Option<Throttle>> {
+    poll(interval, cpu::Cpu::open, |cpu| {
+        cpu.as_ref().and_then(cpu::Cpu::throttle)
+    })
 }
 
 trait Source {

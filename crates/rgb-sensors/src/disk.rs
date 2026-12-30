@@ -15,6 +15,85 @@ const MAX_DRIVES: u32 = 32;
 const HEADER: usize = 24;
 const ENTRY: usize = 16;
 
+const PROTOCOL_PROPERTY: u32 = 50;
+const PROTOCOL_NVME: u32 = 3;
+const LOG_PAGE: u32 = 2;
+const HEALTH_LOG: u32 = 2;
+/// Size of STORAGE_PROTOCOL_SPECIFIC_DATA.
+const PROTOCOL_DATA: usize = 40;
+const LOG: usize = 512;
+
+/// What an NVMe drive says about its own condition.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DriveHealth {
+    pub name: String,
+    /// Non-zero when the drive itself warns of a problem.
+    pub warning: u8,
+    /// Spare blocks left, and the level at which that is too few, in percent.
+    pub spare: u8,
+    pub spare_limit: u8,
+    /// Share of the rated life used, in percent; can pass 100.
+    pub used: u8,
+    pub written_bytes: u64,
+    pub power_on_hours: u64,
+    pub unsafe_shutdowns: u64,
+    /// Data that could not be read back correctly.
+    pub media_errors: u64,
+}
+
+/// Every NVMe drive that answers.
+pub fn drive_health() -> Vec<DriveHealth> {
+    (0..MAX_DRIVES).filter_map(health).collect()
+}
+
+fn health(drive: u32) -> Option<DriveHealth> {
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_READ_WRITE)
+        .open(format!(r"\\.\PhysicalDrive{drive}"))
+        .ok()?;
+    // STORAGE_PROPERTY_QUERY followed by the protocol data and room for the log.
+    let mut input = vec![0; 8 + PROTOCOL_DATA + LOG];
+    for (at, value) in [
+        (0, PROTOCOL_PROPERTY),
+        (8, PROTOCOL_NVME),
+        (12, LOG_PAGE),
+        (16, HEALTH_LOG),
+        (24, PROTOCOL_DATA as u32),
+        (28, LOG as u32),
+    ] {
+        input[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut out = vec![0; input.len()];
+    let len = ioctl(&file, IOCTL_STORAGE_QUERY_PROPERTY, &input, &mut out).ok()?;
+    // The log follows the two header fields and the protocol data.
+    let log = out.get(..len)?.get(8 + PROTOCOL_DATA..)?;
+    let mut health = parse_health(log)?;
+    health.name = query(&file, DEVICE_PROPERTY)
+        .map(|d| identity(&d).0)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| format!("Drive {drive}"));
+    Some(health)
+}
+
+/// Parses the NVMe SMART / Health Information log page.
+fn parse_health(log: &[u8]) -> Option<DriveHealth> {
+    // The counters are 16 bytes long; the low 8 are far more than enough.
+    let count = |at: usize| Some(u64::from_le_bytes(log.get(at..at + 8)?.try_into().ok()?));
+    Some(DriveHealth {
+        name: String::new(),
+        warning: *log.first()?,
+        spare: *log.get(3)?,
+        spare_limit: *log.get(4)?,
+        used: *log.get(5)?,
+        // Counted in thousands of 512-byte units.
+        written_bytes: count(48)?.saturating_mul(512_000),
+        power_on_hours: count(128)?,
+        unsafe_shutdowns: count(144)?,
+        media_errors: count(160)?,
+    })
+}
+
 pub struct Disks;
 
 impl Source for Disks {
@@ -111,6 +190,20 @@ mod tests {
             data[at..at + 4].copy_from_slice(&bytes);
         }
         assert_eq!(temperatures(&data), [(0, 37.0), (1, 53.0), (2, 39.0)]);
+    }
+
+    #[test]
+    fn parses_a_health_log() {
+        let mut log = vec![0; 512];
+        (log[3], log[4], log[5]) = (100, 10, 3);
+        log[48] = 2;
+        log[128] = 200;
+        log[160] = 1;
+        let health = parse_health(&log).unwrap();
+        assert_eq!((health.spare, health.spare_limit, health.used), (100, 10, 3));
+        assert_eq!(health.written_bytes, 1_024_000);
+        assert_eq!((health.power_on_hours, health.media_errors), (200, 1));
+        assert!(parse_health(&log[..100]).is_none());
     }
 
     #[test]

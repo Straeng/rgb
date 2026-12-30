@@ -9,7 +9,7 @@ use std::io::Result;
 
 use crate::board::{BusLock, Io};
 use crate::pawnio::Module;
-use crate::{Reading, Source};
+use crate::{Fan, Reading, Source};
 
 const MODULE: &[u8] = include_bytes!("../pawnio/LpcIO.bin");
 
@@ -48,6 +48,20 @@ const FIXED: [(u8, u16); 7] = [
     (6, 0x495),
     (10, 0x496),
 ];
+
+/// High byte of each fan's tachometer count; the low byte follows it.
+const FAN_COUNTS: [u16; 7] = [0x4B0, 0x4B2, 0x4B4, 0x4B6, 0x4B8, 0x4BA, 0x4CC];
+
+/// `None` for a count no working fan gives. A stopped or absent fan reads as
+/// the highest count.
+fn rpm(high: u8, low: u8) -> Option<u32> {
+    let count = u32::from(high) << 5 | u32::from(low & 0x1F);
+    match count {
+        0x1FFF.. => Some(0),
+        0x15.. => Some(1_350_000 / count),
+        _ => None,
+    }
+}
 
 fn input_name(input: u8) -> Option<&'static str> {
     Some(match input {
@@ -91,6 +105,16 @@ impl<I: Io> Chip<I> {
         self.io.read(self.base + DATA)
     }
 
+    /// Fan input number, from 1, and speed.
+    fn fans(&self) -> Result<Vec<(usize, u32)>> {
+        let mut found = Vec::new();
+        for (n, register) in (1..).zip(FAN_COUNTS) {
+            let count = rpm(self.register(register)?, self.register(register + 1)?);
+            found.extend(count.map(|speed| (n, speed)));
+        }
+        Ok(found)
+    }
+
     /// Input number and temperature. An input shown twice is listed once.
     fn temperatures(&self) -> Result<Vec<(u8, f32)>> {
         let mut found: Vec<(u8, f32)> = Vec::new();
@@ -118,6 +142,37 @@ impl<I: Io> Chip<I> {
         }
         Ok(found)
     }
+}
+
+/// The id of the chip answering at this port. Nothing is changed.
+fn chip_id(io: &impl Io, port: u16) -> Result<u16> {
+    let byte = |register: u8| {
+        io.write(port, register)?;
+        io.read(port + 1)
+    };
+    io.write(port, 0x87)?;
+    io.write(port, 0x87)?;
+    let id = byte(REG_ID).and_then(|high| Ok(u16::from_be_bytes([high, byte(REG_ID + 1)?])));
+    io.write(port, 0xAA)?;
+    id
+}
+
+/// Ids of the Nuvoton and Winbond monitoring chips on the board. `None` without
+/// admin rights or PawnIO.
+pub fn chip_ids() -> Option<Vec<u16>> {
+    let module = Module::load(MODULE).ok()?;
+    let lock = BusLock::open()?;
+    lock.hold(|| {
+        [(0, 0x2E), (1, 0x4E)]
+            .into_iter()
+            .filter_map(|(slot, port)| {
+                module.select_slot(slot).ok()?;
+                chip_id(&module, port).ok()
+            })
+            // What an empty port reads as.
+            .filter(|id| *id != 0 && *id != 0xFFFF)
+            .collect()
+    })
 }
 
 /// Address of the monitoring ports, if this is the chip.
@@ -165,6 +220,18 @@ impl Nct6798 {
         let lock = BusLock::open()?;
         let chip = lock.hold(|| Chip::detect(module))??;
         Some(Nct6798 { chip, lock })
+    }
+}
+
+impl Nct6798 {
+    pub fn fans(&mut self) -> Vec<Fan> {
+        let Some(Ok(found)) = self.lock.hold(|| self.chip.fans()) else {
+            return Vec::new();
+        };
+        found
+            .into_iter()
+            .map(|(number, rpm)| Fan { number, rpm })
+            .collect()
     }
 }
 
@@ -268,6 +335,15 @@ mod tests {
         let chip = Chip::detect(io).unwrap();
         let found = chip.temperatures().unwrap();
         assert_eq!(found, [(28, 52.0), (1, 33.0), (2, 41.0)]);
+    }
+
+    #[test]
+    fn works_out_fan_speeds() {
+        let mut io = fake();
+        // 1350 counts is 1000 RPM; the highest count means not turning.
+        io.registers = HashMap::from([(0x4B0, 42), (0x4B1, 6), (0x4B2, 0xFF), (0x4B3, 0x1F)]);
+        let chip = Chip::detect(io).unwrap();
+        assert_eq!(chip.fans().unwrap(), [(1, 1000), (2, 0)]);
     }
 
     #[test]
